@@ -878,18 +878,48 @@
 
 `.trim();
 
-  // 複数分野（例：「有機・高分子」「理論／無機」「理論（基礎）／理論」）をすべて配列で抽出
+  // 複数分野（例：「有機・高分子」「理論／無機」「理論（基礎）／理論」）を配列で抽出
   function parseCategories(rawCat) {
     const c = (rawCat || "").trim();
     const cats = [];
     if (c.includes("基礎")) cats.push("化学基礎");
-    // 「理論（基礎）」だけで「理論」を含まない場合は化学基礎のみにする
     const withoutKiso = c.replace(/理論（基礎）|理論\(基礎\)|化学基礎/g, "");
     if (withoutKiso.includes("理論")) cats.push("理論");
     if (c.includes("無機")) cats.push("無機");
     if (c.includes("有機")) cats.push("有機");
     if (c.includes("高分子")) cats.push("高分子");
     return cats.length > 0 ? cats : ["その他"];
+  }
+
+  // 単元名そのものから本来の所属分野を1つ判定する（複合分野の行でも単元を正確に振り分ける）
+  function classifyUnit(unitName, rowCategories) {
+    // 行の分野が1つだけならそのまま採用
+    if (rowCategories.length === 1) return rowCategories[0];
+
+    const u = unitName;
+    // 1. 高分子の判定
+    if (/高分子|単糖|二糖|多糖|糖類|デンプン|セルロース|グリコーゲン|アミノ酸|タンパク質|ペプチド|酵素|核酸|DNA|RNA|重合|合成繊維|合成樹脂|プラスチック|ゴム|ナイロン|ポリエチレン|ポリプロピレン|ポリ塩化ビニル|フェノール樹脂|尿素樹脂|メラミン樹脂|イオン交換樹脂/.test(u)) {
+      return "高分子";
+    }
+    // 2. 有機の判定
+    if (/有機|炭化水素|アルカン|アルケン|アルキン|脂肪族|アルコール|エーテル|アルデヒド|ケトン|カルボン酸|エステル|油脂|セッケン|芳香族|ベンゼン|フェノール|アニリン|サリチル酸|アゾ|異性体|構造決定|官能基|元素分析/.test(u)) {
+      return "有機";
+    }
+    // 3. 無機の判定
+    if (/無機|非金属|典型金属|遷移元素|錯イオン|両性|ハロゲン|気体の製法|沈殿|系統分離|アルカリ金属|アルカリ土類|鉄|銅|銀|アルミニウム|亜鉛|クロム|マンガン|硫黄|窒素|リン|ケイ素|アンモニアソーダ|ハーバー|オストワルト|接触法|セラミックス/.test(u)) {
+      return "無機";
+    }
+    // 4. 化学基礎の判定（行に化学基礎が含まれる場合）
+    if (rowCategories.includes("化学基礎") && /原子|周期表|化学結合|物質量|mol|酸と塩基|中和|滴定|酸化還元|電池|イオン化傾向/.test(u)) {
+      return "化学基礎";
+    }
+    // 5. 理論の判定
+    if (rowCategories.includes("理論") && /結晶|気体|状態方程式|蒸気圧|溶解度|浸透圧|沸点上昇|凝固点降下|コロイド|熱化学|エンタルピー|反応速度|化学平衡|電離平衡|緩衝液|溶解度積|電気分解|ファラデー/.test(u)) {
+      return "理論";
+    }
+
+    // 判定しきれない場合は行の先頭の分野を採用
+    return rowCategories[0] || "その他";
   }
 
   function getTagClass(cat) {
@@ -903,7 +933,7 @@
     }
   }
 
-  // データパース（「/」「／」のみで単元を分割し、「・」は分割しない）
+  // データパース
   const examData = RAW_DATA.split(/\r?\n/)
     .map(line => line.trim())
     .filter(line => line.length > 0)
@@ -923,14 +953,15 @@
   // ユニークな大学リスト
   const univList = [...new Set(examData.map(d => d.univ))].filter(Boolean);
 
-  // 単元ごとの所属分野マップ（単元名 -> 分野のSet）
+  // 単元ごとの所属分野マップ（1単元 -> 本来の1分野）
   const unitCategoryMap = new Map();
   examData.forEach(d => {
     d.units.forEach(u => {
-      if (!unitCategoryMap.has(u)) {
-        unitCategoryMap.set(u, new Set());
+      const detectedCat = classifyUnit(u, d.categories);
+      // まだ未登録、または単一分野の行から得られた確定情報なら上書き
+      if (!unitCategoryMap.has(u) || d.categories.length === 1) {
+        unitCategoryMap.set(u, detectedCat);
       }
-      d.categories.forEach(c => unitCategoryMap.get(u).add(c));
     });
   });
 
@@ -967,13 +998,13 @@
     bindEvents();
   }
 
-  // 大枠に応じた単元プルダウンの連動更新
+  // 大枠に応じた単元プルダウンの連動更新（その分野に属する単元だけを表示）
   function updateUnitDropdown() {
     const selectedCat = elFilterCategory.value;
     const currentUnit = elFilterUnit.value;
 
     const units = [...unitCategoryMap.entries()]
-      .filter(([unit, catSet]) => !selectedCat || catSet.has(selectedCat))
+      .filter(([unit, cat]) => !selectedCat || cat === selectedCat)
       .map(([unit]) => unit)
       .sort((a, b) => a.localeCompare(b, "ja"));
 
@@ -992,7 +1023,7 @@
     }
   }
 
-  // 分野タグHTML生成（複数タグ対応）
+  // 分野タグHTML生成
   function renderTags(categories) {
     return categories
       .map(c => `<span class="tag ${getTagClass(c)}" style="margin-right:3px; margin-bottom:2px;">${escapeHtml(c)}</span>`)
@@ -1070,10 +1101,10 @@
     examData.forEach(d => {
       d.units.forEach(u => {
         if (!counts.has(u)) {
-          counts.set(u, { catSet: new Set(), univCounts: {}, total: 0 });
+          const unitCat = unitCategoryMap.get(u) || d.categories[0] || "その他";
+          counts.set(u, { cat: unitCat, univCounts: {}, total: 0 });
         }
         const entry = counts.get(u);
-        d.categories.forEach(c => entry.catSet.add(c));
         entry.univCounts[d.univ] = (entry.univCounts[d.univ] || 0) + 1;
         entry.total += 1;
       });
@@ -1081,33 +1112,28 @@
 
     const catOrder = { "理論": 1, "化学基礎": 2, "無機": 3, "有機": 4, "高分子": 5 };
     const rows = [...counts.entries()]
-      .filter(([u, data]) => !catFilter || data.catSet.has(catFilter))
+      .filter(([u, data]) => !catFilter || data.cat === catFilter)
       .sort((a, b) => {
-        const aMin = Math.min(...[...a[1].catSet].map(c => catOrder[c] || 99));
-        const bMin = Math.min(...[...b[1].catSet].map(c => catOrder[c] || 99));
-        if (aMin !== bMin) return aMin - bMin;
+        const orderDiff = (catOrder[a[1].cat] || 99) - (catOrder[b[1].cat] || 99);
+        if (orderDiff !== 0) return orderDiff;
         return b[1].total - a[1].total;
       });
 
-    elMatrixBody.innerHTML = rows.map(([unit, data]) => {
-      const cats = [...data.catSet].sort((a, b) => (catOrder[a] || 99) - (catOrder[b] || 99));
-      const jumpCat = catFilter || cats[0] || "";
-      return `
+    elMatrixBody.innerHTML = rows.map(([unit, data]) => `
       <tr>
         <td class="sticky-col">
-          <button type="button" class="unit-link" data-jump-unit="${escapeHtml(unit)}" data-jump-cat="${escapeHtml(jumpCat)}">
+          <button type="button" class="unit-link" data-jump-unit="${escapeHtml(unit)}" data-jump-cat="${escapeHtml(data.cat)}">
             ${escapeHtml(unit)}
           </button>
         </td>
-        <td>${renderTags(cats)}</td>
+        <td><span class="tag ${getTagClass(data.cat)}">${escapeHtml(data.cat)}</span></td>
         ${univList.map(u => {
           const c = data.univCounts[u] || 0;
           return `<td class="num-col ${c === 0 ? "zero" : ""}">${c === 0 ? "-" : c}</td>`;
         }).join("")}
         <td class="num-col total-col">${data.total}</td>
       </tr>
-    `;
-    }).join("");
+    `).join("");
   }
 
   function bindEvents() {
@@ -1172,6 +1198,3 @@
   }
 
   init();
-</script>
-</body>
-</html>
