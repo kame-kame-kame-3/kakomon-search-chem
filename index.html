@@ -878,19 +878,18 @@
 
 `.trim();
 
-  // 分野の正規化（5大枠：理論／化学基礎／無機／有機／高分子）
-  function normalizeCategory(rawCat, rawUnit) {
+  // 複数分野（例：「有機・高分子」「理論／無機」「理論（基礎）／理論」）をすべて配列で抽出
+  function parseCategories(rawCat) {
     const c = (rawCat || "").trim();
-    const u = (rawUnit || "").trim();
-    if (c.includes("基礎")) return "化学基礎";
-    if (c.includes("高分子") || u.includes("高分子") || u.includes("アミノ酸") || u.includes("糖類") || u.includes("核酸")) {
-      if (c === "有機") return "有機";
-      if (c.includes("高分子")) return "高分子";
-    }
-    if (c.includes("理論")) return "理論";
-    if (c.includes("無機")) return "無機";
-    if (c.includes("有機")) return "有機";
-    return c || "その他";
+    const cats = [];
+    if (c.includes("基礎")) cats.push("化学基礎");
+    // 「理論（基礎）」だけで「理論」を含まない場合は化学基礎のみにする
+    const withoutKiso = c.replace(/理論（基礎）|理論\(基礎\)|化学基礎/g, "");
+    if (withoutKiso.includes("理論")) cats.push("理論");
+    if (c.includes("無機")) cats.push("無機");
+    if (c.includes("有機")) cats.push("有機");
+    if (c.includes("高分子")) cats.push("高分子");
+    return cats.length > 0 ? cats : ["その他"];
   }
 
   function getTagClass(cat) {
@@ -904,7 +903,7 @@
     }
   }
 
-  // データパース
+  // データパース（「/」「／」のみで単元を分割し、「・」は分割しない）
   const examData = RAW_DATA.split(/\r?\n/)
     .map(line => line.trim())
     .filter(line => line.length > 0)
@@ -916,21 +915,22 @@
       const rawCat = parts[3] || "";
       const unitRaw = parts[4] || "";
       const desc = parts[5] || "";
-      const category = normalizeCategory(rawCat, unitRaw);
-      const units = unitRaw.split(/[\/／・,、]/).map(u => u.trim()).filter(Boolean);
-      return { univ, year, num, category, unitRaw, units, desc };
+      const categories = parseCategories(rawCat);
+      const units = unitRaw.split(/[\/／]/).map(u => u.trim()).filter(Boolean);
+      return { univ, year, num, categories, unitRaw, units, desc };
     });
 
-  // ユニークな大学リスト・単元マップ作成
+  // ユニークな大学リスト
   const univList = [...new Set(examData.map(d => d.univ))].filter(Boolean);
 
-  // 単元ごとの所属分野マップ（単元名 -> 分野）
+  // 単元ごとの所属分野マップ（単元名 -> 分野のSet）
   const unitCategoryMap = new Map();
   examData.forEach(d => {
     d.units.forEach(u => {
       if (!unitCategoryMap.has(u)) {
-        unitCategoryMap.set(u, d.category);
+        unitCategoryMap.set(u, new Set());
       }
+      d.categories.forEach(c => unitCategoryMap.get(u).add(c));
     });
   });
 
@@ -951,11 +951,9 @@
   const elMatrixHead = document.getElementById("matrixHead");
   const elMatrixBody = document.getElementById("matrixBody");
 
-  // 初期化
   function init() {
     elHeaderMeta.textContent = `収録大学: ${univList.length}校 / 総問題数: ${examData.length}問`;
 
-    // 大学プルダウン
     univList.forEach(u => {
       const opt = document.createElement("option");
       opt.value = u;
@@ -975,7 +973,7 @@
     const currentUnit = elFilterUnit.value;
 
     const units = [...unitCategoryMap.entries()]
-      .filter(([unit, cat]) => !selectedCat || cat === selectedCat)
+      .filter(([unit, catSet]) => !selectedCat || catSet.has(selectedCat))
       .map(([unit]) => unit)
       .sort((a, b) => a.localeCompare(b, "ja"));
 
@@ -994,6 +992,13 @@
     }
   }
 
+  // 分野タグHTML生成（複数タグ対応）
+  function renderTags(categories) {
+    return categories
+      .map(c => `<span class="tag ${getTagClass(c)}" style="margin-right:3px; margin-bottom:2px;">${escapeHtml(c)}</span>`)
+      .join("");
+  }
+
   // 検索結果の描画
   function renderSearchResults() {
     const cat = elFilterCategory.value;
@@ -1002,7 +1007,7 @@
     const kw = elFilterKeyword.value.trim().toLowerCase();
 
     const filtered = examData.filter(d => {
-      if (cat && d.category !== cat) return false;
+      if (cat && !d.categories.includes(cat)) return false;
       if (unit && !d.units.includes(unit)) return false;
       if (univ && d.univ !== univ) return false;
       if (kw) {
@@ -1025,24 +1030,22 @@
     elEmptyState.style.display = "none";
     elSearchTableWrap.style.display = "";
 
-    // テーブル描画（PC）
     elSearchTableBody.innerHTML = filtered.map(d => `
       <tr>
         <td class="col-univ">${escapeHtml(d.univ)}</td>
         <td class="col-year">${escapeHtml(d.year)}</td>
         <td class="col-num">${escapeHtml(d.num)}</td>
-        <td class="col-cat"><span class="tag ${getTagClass(d.category)}">${escapeHtml(d.category)}</span></td>
+        <td class="col-cat">${renderTags(d.categories)}</td>
         <td class="col-unit">${escapeHtml(d.unitRaw)}</td>
         <td class="col-desc">${escapeHtml(d.desc)}</td>
       </tr>
     `).join("");
 
-    // カード描画（スマホ）
     elSearchCardList.innerHTML = filtered.map(d => `
       <div class="exam-card">
         <div class="exam-card-header">
           <span class="exam-card-title">${escapeHtml(d.univ)} ${escapeHtml(d.year)} ${escapeHtml(d.num)}</span>
-          <span class="tag ${getTagClass(d.category)}">${escapeHtml(d.category)}</span>
+          <div>${renderTags(d.categories)}</div>
         </div>
         <div class="exam-card-unit">${escapeHtml(d.unitRaw)}</div>
         <div class="exam-card-desc">${escapeHtml(d.desc)}</div>
@@ -1054,7 +1057,6 @@
   function renderMatrix() {
     const catFilter = elMatrixCategoryFilter.value;
 
-    // ヘッダー
     elMatrixHead.innerHTML = `
       <tr>
         <th class="sticky-col">単元名</th>
@@ -1064,14 +1066,14 @@
       </tr>
     `;
 
-    // 集計
-    const counts = new Map(); // unit -> { cat, univCounts: { univ: n }, total: n }
+    const counts = new Map();
     examData.forEach(d => {
       d.units.forEach(u => {
         if (!counts.has(u)) {
-          counts.set(u, { cat: d.category, univCounts: {}, total: 0 });
+          counts.set(u, { catSet: new Set(), univCounts: {}, total: 0 });
         }
         const entry = counts.get(u);
+        d.categories.forEach(c => entry.catSet.add(c));
         entry.univCounts[d.univ] = (entry.univCounts[d.univ] || 0) + 1;
         entry.total += 1;
       });
@@ -1079,38 +1081,40 @@
 
     const catOrder = { "理論": 1, "化学基礎": 2, "無機": 3, "有機": 4, "高分子": 5 };
     const rows = [...counts.entries()]
-      .filter(([u, data]) => !catFilter || data.cat === catFilter)
+      .filter(([u, data]) => !catFilter || data.catSet.has(catFilter))
       .sort((a, b) => {
-        const orderDiff = (catOrder[a[1].cat] || 99) - (catOrder[b[1].cat] || 99);
-        if (orderDiff !== 0) return orderDiff;
+        const aMin = Math.min(...[...a[1].catSet].map(c => catOrder[c] || 99));
+        const bMin = Math.min(...[...b[1].catSet].map(c => catOrder[c] || 99));
+        if (aMin !== bMin) return aMin - bMin;
         return b[1].total - a[1].total;
       });
 
-    elMatrixBody.innerHTML = rows.map(([unit, data]) => `
+    elMatrixBody.innerHTML = rows.map(([unit, data]) => {
+      const cats = [...data.catSet].sort((a, b) => (catOrder[a] || 99) - (catOrder[b] || 99));
+      const jumpCat = catFilter || cats[0] || "";
+      return `
       <tr>
         <td class="sticky-col">
-          <button type="button" class="unit-link" data-jump-unit="${escapeHtml(unit)}" data-jump-cat="${escapeHtml(data.cat)}">
+          <button type="button" class="unit-link" data-jump-unit="${escapeHtml(unit)}" data-jump-cat="${escapeHtml(jumpCat)}">
             ${escapeHtml(unit)}
           </button>
         </td>
-        <td><span class="tag ${getTagClass(data.cat)}">${escapeHtml(data.cat)}</span></td>
+        <td>${renderTags(cats)}</td>
         ${univList.map(u => {
           const c = data.univCounts[u] || 0;
           return `<td class="num-col ${c === 0 ? "zero" : ""}">${c === 0 ? "-" : c}</td>`;
         }).join("")}
         <td class="num-col total-col">${data.total}</td>
       </tr>
-    `).join("");
+    `;
+    }).join("");
   }
 
-  // イベント登録
   function bindEvents() {
-    // タブ切替
     document.querySelectorAll(".tab-btn").forEach(btn => {
       btn.addEventListener("click", () => switchTab(btn.dataset.tab));
     });
 
-    // 検索フィルタ
     elFilterCategory.addEventListener("change", () => {
       updateUnitDropdown();
       renderSearchResults();
@@ -1119,7 +1123,6 @@
     elFilterUniv.addEventListener("change", renderSearchResults);
     elFilterKeyword.addEventListener("input", renderSearchResults);
 
-    // クリアボタン
     elBtnClear.addEventListener("click", () => {
       elFilterCategory.value = "";
       updateUnitDropdown();
@@ -1129,10 +1132,8 @@
       renderSearchResults();
     });
 
-    // マトリクスの分野フィルタ
     elMatrixCategoryFilter.addEventListener("change", renderMatrix);
 
-    // マトリクスから検索タブへのジャンプ
     elMatrixBody.addEventListener("click", e => {
       const btn = e.target.closest(".unit-link");
       if (!btn) return;
