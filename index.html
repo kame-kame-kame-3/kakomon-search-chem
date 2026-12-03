@@ -878,7 +878,61 @@
 
 `.trim();
 
-  // 複数分野（例：「有機・高分子」「理論／無機」「理論（基礎）／理論」）を配列で抽出
+  // 単元マスタ（Excelの「単元マスタ」シート準拠：分野ごとの所属単元を厳密に定義）
+  const UNIT_MASTER = {
+    "理論": [
+      "物質の三態・状態変化", "ボイル・シャルルの法則・気体の状態方程式", "混合気体",
+      "理想気体と実在気体", "溶解・固体の溶解度", "気体の溶解度", "希薄溶液の性質",
+      "コロイド", "金属結晶の構造", "いろいろな結晶の構造", "反応エンタルピー",
+      "ヘスの法則・温度と熱量", "結合エネルギー・光とエネルギー", "電池",
+      "電気分解", "化学反応の速さ", "化学平衡", "水溶液中の平衡"
+    ],
+    "化学基礎": [
+      "原子の構造", "原子の構造・周期表", "化学結合", "酸と塩基・中和滴定", "酸化還元"
+    ],
+    "無機": [
+      "水素・貴ガス・ハロゲン", "硫黄", "窒素", "リン・炭素", "ケイ素",
+      "気体の製法・性質", "アルカリ金属", "アルカリ土類金属", "アルミニウム",
+      "スズ・鉛・亜鉛", "遷移元素の特徴・錯イオン", "鉄", "銅",
+      "銀・クロム・マンガン", "金属イオンの分類と確認"
+    ],
+    "有機": [
+      "有機化合物の特徴", "有機化合物の構造式の分析", "アルカン・シクロアルカン",
+      "アルケン", "アルキン", "アルコール・エーテル", "アルデヒド・ケトン",
+      "カルボン酸・エステル", "油脂とセッケン", "芳香族炭化水素",
+      "フェノール類", "芳香族カルボン酸", "芳香族アミンとアゾ化合物", "芳香族化合物の分離"
+    ],
+    "高分子": [
+      "高分子化合物の分類・特徴", "単糖", "二糖", "デンプン", "セルロース",
+      "アミノ酸", "タンパク質", "核酸", "合成繊維", "合成樹脂"
+    ]
+  };
+
+  // 単元名から本来の所属分野（1つ）と並び順を特定するマップを作成
+  const masterUnitToCat = new Map();
+  const masterUnitOrder = new Map();
+  let orderIdx = 0;
+  Object.entries(UNIT_MASTER).forEach(([cat, list]) => {
+    list.forEach(u => {
+      masterUnitToCat.set(u, cat);
+      masterUnitOrder.set(u, orderIdx++);
+    });
+  });
+
+  // 単元名から本来の分野を判定（マスタに完全一致しない場合も部分一致で救済）
+  function resolveUnitCategory(unitName, fallbackCats) {
+    if (masterUnitToCat.has(unitName)) {
+      return masterUnitToCat.get(unitName);
+    }
+    for (const [mUnit, mCat] of masterUnitToCat.entries()) {
+      if (unitName.includes(mUnit) || mUnit.includes(unitName)) {
+        return mCat;
+      }
+    }
+    return fallbackCats[0] || "その他";
+  }
+
+  // 複数分野（例：「有機・高分子」「理論／無機」「理論（基礎）／理論」）をすべて配列で抽出
   function parseCategories(rawCat) {
     const c = (rawCat || "").trim();
     const cats = [];
@@ -889,37 +943,6 @@
     if (c.includes("有機")) cats.push("有機");
     if (c.includes("高分子")) cats.push("高分子");
     return cats.length > 0 ? cats : ["その他"];
-  }
-
-  // 単元名そのものから本来の所属分野を1つ判定する（複合分野の行でも単元を正確に振り分ける）
-  function classifyUnit(unitName, rowCategories) {
-    // 行の分野が1つだけならそのまま採用
-    if (rowCategories.length === 1) return rowCategories[0];
-
-    const u = unitName;
-    // 1. 高分子の判定
-    if (/高分子|単糖|二糖|多糖|糖類|デンプン|セルロース|グリコーゲン|アミノ酸|タンパク質|ペプチド|酵素|核酸|DNA|RNA|重合|合成繊維|合成樹脂|プラスチック|ゴム|ナイロン|ポリエチレン|ポリプロピレン|ポリ塩化ビニル|フェノール樹脂|尿素樹脂|メラミン樹脂|イオン交換樹脂/.test(u)) {
-      return "高分子";
-    }
-    // 2. 有機の判定
-    if (/有機|炭化水素|アルカン|アルケン|アルキン|脂肪族|アルコール|エーテル|アルデヒド|ケトン|カルボン酸|エステル|油脂|セッケン|芳香族|ベンゼン|フェノール|アニリン|サリチル酸|アゾ|異性体|構造決定|官能基|元素分析/.test(u)) {
-      return "有機";
-    }
-    // 3. 無機の判定
-    if (/無機|非金属|典型金属|遷移元素|錯イオン|両性|ハロゲン|気体の製法|沈殿|系統分離|アルカリ金属|アルカリ土類|鉄|銅|銀|アルミニウム|亜鉛|クロム|マンガン|硫黄|窒素|リン|ケイ素|アンモニアソーダ|ハーバー|オストワルト|接触法|セラミックス/.test(u)) {
-      return "無機";
-    }
-    // 4. 化学基礎の判定（行に化学基礎が含まれる場合）
-    if (rowCategories.includes("化学基礎") && /原子|周期表|化学結合|物質量|mol|酸と塩基|中和|滴定|酸化還元|電池|イオン化傾向/.test(u)) {
-      return "化学基礎";
-    }
-    // 5. 理論の判定
-    if (rowCategories.includes("理論") && /結晶|気体|状態方程式|蒸気圧|溶解度|浸透圧|沸点上昇|凝固点降下|コロイド|熱化学|エンタルピー|反応速度|化学平衡|電離平衡|緩衝液|溶解度積|電気分解|ファラデー/.test(u)) {
-      return "理論";
-    }
-
-    // 判定しきれない場合は行の先頭の分野を採用
-    return rowCategories[0] || "その他";
   }
 
   function getTagClass(cat) {
@@ -933,7 +956,7 @@
     }
   }
 
-  // データパース
+  // データパース（「/」「／」のみで単元を分割）
   const examData = RAW_DATA.split(/\r?\n/)
     .map(line => line.trim())
     .filter(line => line.length > 0)
@@ -953,14 +976,12 @@
   // ユニークな大学リスト
   const univList = [...new Set(examData.map(d => d.univ))].filter(Boolean);
 
-  // 単元ごとの所属分野マップ（1単元 -> 本来の1分野）
+  // データ内に登場する各単元を「本来の1つの分野」に紐づけ
   const unitCategoryMap = new Map();
   examData.forEach(d => {
     d.units.forEach(u => {
-      const detectedCat = classifyUnit(u, d.categories);
-      // まだ未登録、または単一分野の行から得られた確定情報なら上書き
-      if (!unitCategoryMap.has(u) || d.categories.length === 1) {
-        unitCategoryMap.set(u, detectedCat);
+      if (!unitCategoryMap.has(u)) {
+        unitCategoryMap.set(u, resolveUnitCategory(u, d.categories));
       }
     });
   });
@@ -998,15 +1019,20 @@
     bindEvents();
   }
 
-  // 大枠に応じた単元プルダウンの連動更新（その分野に属する単元だけを表示）
+  // 大枠に応じた単元プルダウンの連動更新（本来の所属分野のみ＆単元マスタ順）
   function updateUnitDropdown() {
     const selectedCat = elFilterCategory.value;
     const currentUnit = elFilterUnit.value;
 
     const units = [...unitCategoryMap.entries()]
-      .filter(([unit, cat]) => !selectedCat || cat === selectedCat)
+      .filter(([unit, trueCat]) => !selectedCat || trueCat === selectedCat)
       .map(([unit]) => unit)
-      .sort((a, b) => a.localeCompare(b, "ja"));
+      .sort((a, b) => {
+        const oa = masterUnitOrder.has(a) ? masterUnitOrder.get(a) : 9999;
+        const ob = masterUnitOrder.has(b) ? masterUnitOrder.get(b) : 9999;
+        if (oa !== ob) return oa - ob;
+        return a.localeCompare(b, "ja");
+      });
 
     elFilterUnit.innerHTML = '<option value="">すべての単元</option>';
     units.forEach(u => {
@@ -1023,7 +1049,7 @@
     }
   }
 
-  // 分野タグHTML生成
+  // 分野タグHTML生成（複数タグ対応）
   function renderTags(categories) {
     return categories
       .map(c => `<span class="tag ${getTagClass(c)}" style="margin-right:3px; margin-bottom:2px;">${escapeHtml(c)}</span>`)
@@ -1084,7 +1110,7 @@
     `).join("");
   }
 
-  // 単元別 出題数マトリクス描画
+  // 単元別 出題数マトリクス描画（各単元を本来の分野で整理）
   function renderMatrix() {
     const catFilter = elMatrixCategoryFilter.value;
 
@@ -1101,8 +1127,7 @@
     examData.forEach(d => {
       d.units.forEach(u => {
         if (!counts.has(u)) {
-          const unitCat = unitCategoryMap.get(u) || d.categories[0] || "その他";
-          counts.set(u, { cat: unitCat, univCounts: {}, total: 0 });
+          counts.set(u, { cat: unitCategoryMap.get(u) || "その他", univCounts: {}, total: 0 });
         }
         const entry = counts.get(u);
         entry.univCounts[d.univ] = (entry.univCounts[d.univ] || 0) + 1;
@@ -1116,6 +1141,9 @@
       .sort((a, b) => {
         const orderDiff = (catOrder[a[1].cat] || 99) - (catOrder[b[1].cat] || 99);
         if (orderDiff !== 0) return orderDiff;
+        const oa = masterUnitOrder.has(a[0]) ? masterUnitOrder.get(a[0]) : 9999;
+        const ob = masterUnitOrder.has(b[0]) ? masterUnitOrder.get(b[0]) : 9999;
+        if (oa !== ob) return oa - ob;
         return b[1].total - a[1].total;
       });
 
