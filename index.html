@@ -52,9 +52,9 @@
     .header-top {
       display: flex;
       justify-content: space-between;
-      align-items: baseline;
+      align-items: center;
       flex-wrap: wrap;
-      gap: 8px;
+      gap: 10px;
       margin-bottom: 14px;
     }
 
@@ -65,9 +65,35 @@
       letter-spacing: 0.02em;
     }
 
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
     .header-meta {
       font-size: 12px;
       color: var(--text-muted);
+    }
+
+    .btn-pdf {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent);
+      background-color: var(--accent-light);
+      border: 1px solid var(--border-strong);
+      border-radius: 4px;
+      text-decoration: none;
+      transition: background-color 0.15s;
+    }
+
+    .btn-pdf:hover {
+      background-color: #dce5f0;
     }
 
     .tabs {
@@ -423,7 +449,13 @@
   <div class="header-inner">
     <div class="header-top">
       <h1>高校化学 単元別・過去問検索データベース</h1>
-      <span class="header-meta" id="headerMeta"></span>
+      <div class="header-right">
+        <span class="header-meta" id="headerMeta"></span>
+        <a href="checksheet.pdf" target="_blank" rel="noopener" class="btn-pdf">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          進捗チェックシート (PDF)
+        </a>
+      </div>
     </div>
     <nav class="tabs" role="tablist">
       <button class="tab-btn active" data-tab="search" role="tab" aria-selected="true">
